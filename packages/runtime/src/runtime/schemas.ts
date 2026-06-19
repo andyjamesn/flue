@@ -18,6 +18,12 @@ const DirectAgentImageSchema = v.object({
 export const DirectAgentPayloadSchema = v.object({
 	message: v.string(),
 	images: v.optional(v.array(DirectAgentImageSchema)),
+	/** Per-call model override (provider/model id) for this prompt's turn. */
+	model: v.optional(v.string()),
+	/** Per-call reasoning effort for this prompt's turn. */
+	thinkingLevel: v.optional(
+		v.picklist(['off', 'minimal', 'low', 'medium', 'high', 'xhigh']),
+	),
 });
 
 export const WorkflowRouteParamSchema = v.object({ name: v.string() });

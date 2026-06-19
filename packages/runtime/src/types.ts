@@ -71,6 +71,10 @@ type DirectAgentImage = PromptImage & { filename?: string };
 export interface DirectAgentPayload {
 	message: string;
 	images?: DirectAgentImage[];
+	/** Per-call model override (provider/model id) for this prompt's turn. */
+	model?: string;
+	/** Per-call reasoning effort for this prompt's turn. */
+	thinkingLevel?: ThinkingLevel;
 }
 
 /** Context passed to a {@link defineAgent} initializer. */

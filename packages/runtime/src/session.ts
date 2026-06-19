@@ -3266,6 +3266,10 @@ export class Session implements FlueSession, AgentSubmissionSession {
 			submissionAttempt: options?.submissionAttempt,
 			startedAt: options?.startedAt,
 			timeoutAt: options?.timeoutAt,
+			// Per-call overrides carried on the direct submission payload, so an
+			// HTTP prompt can switch model / reasoning effort for this turn only.
+			model: input.payload.model,
+			thinkingLevel: input.payload.thinkingLevel,
 			signal,
 		});
 	}
@@ -3291,13 +3295,17 @@ export class Session implements FlueSession, AgentSubmissionSession {
 		errorLabel: string;
 		onInputApplied?: (durability: SubmissionDurability) => Promise<void> | void;
 		submissionAttempt?: import('./agent-execution-store.ts').SubmissionAttemptRef;
+		/** Per-call model override (provider/model id) for this submission's turn. */
+		model?: string;
+		/** Per-call reasoning effort for this submission's turn. */
+		thinkingLevel?: ThinkingLevel;
 		signal: AbortSignal;
 	}): Promise<PromptResponse> {
 		return this.withCallOverrides(
 			{
 				tools: [],
-				model: undefined,
-				thinkingLevel: undefined,
+				model: options.model,
+				thinkingLevel: options.thinkingLevel,
 			},
 			async ({ resolvedModel }) => {
 				this.activeSubmissionId = options.submissionAttempt?.submissionId;
