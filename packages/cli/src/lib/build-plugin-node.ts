@@ -195,6 +195,14 @@ const createAdmission = Object.fromEntries(
   ]),
 );
 
+// Per-agent on-demand abort factories backing POST /agents/:name/:id/abort.
+const abortInstance = Object.fromEntries(
+  Object.keys(createdAgents).map((name) => [
+    name,
+    (instanceId) => agentCoordinator.abortInstance(name, instanceId),
+  ]),
+);
+
 function createContextForRequest(id, runId, payload, req, initialEventIndex, dispatchId) {
   return createFlueContext({
     id,
@@ -225,6 +233,7 @@ configureFlueRuntime({
   runtimeVersion: ${runtimeVersion},
   manifest,
   createAdmission,
+  abortInstance,
   dispatchQueue,
   resolveDispatchAgentName: (agent) => dispatchAgentNames.get(agent),
   workflowHandlers,

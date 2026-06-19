@@ -55,6 +55,10 @@ export interface DispatchReceipt {
 export interface DirectAgentPayload {
 	message: string;
 	images?: PromptImage[];
+	/** Per-call model override (provider/model id) for this prompt's turn. */
+	model?: string;
+	/** Per-call reasoning effort for this prompt's turn. */
+	thinkingLevel?: ThinkingLevel;
 }
 
 /** Context passed to a {@link createAgent} initializer. */

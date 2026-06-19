@@ -76,6 +76,15 @@ export interface FlueRuntime {
 	 */
 	createAdmission?: Record<string, (instanceId: string) => AttachedAgentSubmissionAdmission>;
 
+	/**
+	 * Per-agent on-demand abort factory, keyed by agent name. Aborts any
+	 * in-flight turn for the given instance id at the turn boundary and
+	 * returns the number of submissions signalled (`0` when idle). Backs the
+	 * `POST /agents/:name/:id/abort` route. Created by the Node coordinator's
+	 * `abortInstance()`.
+	 */
+	abortInstance?: Record<string, (instanceId: string) => number>;
+
 	/** Node workflow-run store: records plus cross-run lookup and listing. */
 	runStore?: RunStore;
 
@@ -290,6 +299,9 @@ export function flue(): Hono {
 	// Non-POSTs still reach the canonical Flue 405 envelope instead of
 	// Hono's default 404 for unmatched methods.
 	app.all('/agents/:name/:id', agentRouteHandler);
+	// Out-of-band turn control: abort the in-flight turn for an instance.
+	app.post('/agents/:name/:id/abort', validated('param', AgentRouteParamSchema), agentAbortRouteHandler);
+	app.all('/agents/:name/:id/abort', agentAbortRouteHandler);
 	app.all('/channels/:name', channelRouteHandler);
 	app.all('/channels/:name/:suffix{.+}', channelRouteHandler);
 	// DS stream endpoints for run events.
@@ -589,6 +601,50 @@ const agentRouteHandler: MiddlewareHandler = async (c) => {
 			path: new URL(c.req.url).pathname,
 		});
 	});
+};
+
+/**
+ * `POST /agents/:name/:id/abort` — abort the in-flight turn for an instance.
+ * On Node, signals the coordinator's per-instance AbortController; on
+ * Cloudflare, forwards to the per-agent Durable Object (which owns the turn).
+ * Returns `{ aborted, count }`; idle instances yield `{ aborted: false, count: 0 }`.
+ */
+const agentAbortRouteHandler: MiddlewareHandler = async (c) => {
+	const rt = runtimeConfig;
+	if (!rt) {
+		throw new Error(
+			'[flue] flue() route invoked before runtime was configured. ' +
+				'This usually means flue() was used outside a Flue-built server entry.',
+		);
+	}
+
+	const name = c.req.param('name') ?? '';
+	const id = c.req.param('id') ?? '';
+
+	if (c.req.method !== 'POST') {
+		throw new RouteNotFoundError({ method: c.req.method, path: new URL(c.req.url).pathname });
+	}
+
+	if (rt.target === 'node') {
+		const abortInstance = rt.abortInstance?.[name];
+		if (!abortInstance) {
+			throw new RouteNotFoundError({ method: c.req.method, path: new URL(c.req.url).pathname });
+		}
+		const count = abortInstance(id);
+		return c.json({ aborted: count > 0, count });
+	}
+
+	// Cloudflare: the per-agent Durable Object owns the in-flight turn, so the
+	// abort must be handled there. Forward the raw request; the DO's internal
+	// router serves the matching `/abort` route.
+	if (rt.routeAgentRequest) {
+		const response = await rt.routeAgentRequest(c.req.raw.clone(), c.env, {
+			agentName: name,
+			instanceId: id,
+		});
+		if (response) return response;
+	}
+	throw new RouteNotFoundError({ method: c.req.method, path: new URL(c.req.url).pathname });
 };
 
 const channelRouteHandler: MiddlewareHandler = async (c) => {

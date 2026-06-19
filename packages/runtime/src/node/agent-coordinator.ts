@@ -40,6 +40,16 @@ export interface NodeAgentCoordinator {
 	 */
 	createAdmission(agentName: string, instanceId: string): AttachedAgentSubmissionAdmission;
 	/**
+	 * Abort any in-flight turn for a specific agent instance on demand (e.g. a
+	 * user-initiated stop). Finds active submissions matching
+	 * `(agentName, instanceId)` and aborts them at the turn boundary using the
+	 * same mechanism graceful shutdown uses, but scoped to one instance and
+	 * settled normally (the aborted turn fails rather than being left for
+	 * lease reclamation). Returns the number of submissions signalled — `0`
+	 * when the instance has no active turn.
+	 */
+	abortInstance(agentName: string, instanceId: string, reason?: string): number;
+	/**
 	 * Resolves when all active submissions have settled and no runnable work remains.
 	 * Useful for tests and graceful shutdown.
 	 */
@@ -114,7 +124,10 @@ export function createNodeAgentCoordinator(options: {
 	// ── Concurrent claim loop state ──────────────────────────────────────
 
 	/** Submissions currently being processed, keyed by submissionId. */
-	const activeSubmissions = new Map<string, { task: Promise<void>; abort: AbortController }>();
+	const activeSubmissions = new Map<
+		string,
+		{ task: Promise<void>; abort: AbortController; agentName: string; instanceId: string }
+	>();
 
 	/**
 	 * Wake signal. The claim loop sleeps on `wakePromise` when there is
@@ -230,7 +243,12 @@ export function createNodeAgentCoordinator(options: {
 				activeSubmissions.delete(claimed.submissionId);
 				wake();
 			});
-		activeSubmissions.set(claimed.submissionId, { task, abort: controller });
+		activeSubmissions.set(claimed.submissionId, {
+			task,
+			abort: controller,
+			agentName: claimed.input.agent,
+			instanceId: claimed.input.id,
+		});
 	}
 
 	// ── Claim loop ───────────────────────────────────────────────────────
@@ -550,6 +568,20 @@ export function createNodeAgentCoordinator(options: {
 					attachment.detach();
 				}
 			};
+		},
+
+		abortInstance(agentName, instanceId, reason) {
+			let aborted = 0;
+			for (const entry of activeSubmissions.values()) {
+				if (entry.agentName !== agentName || entry.instanceId !== instanceId) continue;
+				// `stopping` is false here, so processSubmission's isShutdownAbort
+				// check fails and the turn settles as failed (terminal) rather
+				// than being left 'running' for lease reclamation — the correct
+				// outcome for an explicit, one-off abort.
+				entry.abort.abort(new DOMException(reason ?? 'Turn aborted by request.', 'AbortError'));
+				aborted++;
+			}
+			return aborted;
 		},
 
 		async waitForIdle() {

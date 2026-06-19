@@ -10,6 +10,7 @@
 		"directory": "packages/runtime"
 	},
 	"exports": {
+		"./package.json": "./package.json",
 		".": {
 			"types": "./types/index.d.ts",
 			"import": "./dist/index.mjs"

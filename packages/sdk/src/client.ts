@@ -4,9 +4,11 @@ import { HttpClient, type HttpClientOptions, type RequestHeaders } from './http.
 export type { HttpClientOptions } from './http.ts';
 
 import {
+	type AgentAbortResult,
 	type AgentPromptOptions,
 	type AgentPromptResult,
 	type AgentSendResult,
+	abortAgent,
 	promptAgent,
 	sendAgent,
 } from './public/invoke.ts';
@@ -64,6 +66,8 @@ export interface FlueClient {
 		prompt(name: string, id: string, options: AgentPromptOptions): Promise<AgentPromptResult>;
 		/** Starts one prompt without waiting for completion. */
 		send(name: string, id: string, options: AgentPromptOptions): Promise<AgentSendResult>;
+		/** Aborts the in-flight turn for an agent instance, if any. */
+		abort(name: string, id: string, options?: { signal?: AbortSignal }): Promise<AgentAbortResult>;
 		/** Stream events from an agent instance via the Durable Streams protocol. */
 		stream(
 			name: string,
@@ -99,6 +103,7 @@ export function createFlueClient(options: CreateFlueClientOptions): FlueClient {
 		agents: {
 			prompt: (name, id, opts) => promptAgent(http, name, id, opts),
 			send: (name, id, opts) => sendAgent(http, name, id, opts),
+			abort: (name, id, opts = {}) => abortAgent(http, name, id, opts),
 			stream: (name, id, opts = {}) =>
 				createFlueEventStream<AttachedAgentEvent>(opts, {
 					url: http.url(`/agents/${encodeURIComponent(name)}/${encodeURIComponent(id)}`),
