@@ -15,7 +15,7 @@ import type {
 } from '../types.ts';
 import type { AttachedAgentSubmissionAdmission } from './agent-submissions.ts';
 import type { DispatchInput } from './dispatch-queue.ts';
-import { agentStreamPath, parseOffset, runStreamPath, type EventStreamStore } from './event-stream-store.ts';
+import { agentStreamPath, type EventStreamStore, parseOffset, runStreamPath } from './event-stream-store.ts';
 
 import { generateWorkflowRunId } from './ids.ts';
 import type { RunOwner, RunRegistry } from './run-registry.ts';
@@ -52,11 +52,25 @@ function parseDirectAgentPayload(payload: unknown): DirectAgentPayload {
 	if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
 		throw new InvalidRequestError({ reason: expected });
 	}
-	const value = payload as { message?: unknown };
+	const value = payload as { message?: unknown; model?: unknown; thinkingLevel?: unknown };
 	if (typeof value.message !== 'string') {
 		throw new InvalidRequestError({ reason: expected });
 	}
-	return { message: value.message };
+	const result: DirectAgentPayload = { message: value.message };
+	// Optional per-call overrides: a model id (provider/model) and reasoning
+	// effort, applied to this turn only. Ignore anything of the wrong type.
+	if (typeof value.model === 'string') result.model = value.model;
+	if (
+		value.thinkingLevel === 'off' ||
+		value.thinkingLevel === 'minimal' ||
+		value.thinkingLevel === 'low' ||
+		value.thinkingLevel === 'medium' ||
+		value.thinkingLevel === 'high' ||
+		value.thinkingLevel === 'xhigh'
+	) {
+		result.thinkingLevel = value.thinkingLevel;
+	}
+	return result;
 }
 
 /**

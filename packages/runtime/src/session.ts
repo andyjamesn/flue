@@ -28,9 +28,9 @@ import {
 	type TaskToolResultDetails,
 } from './agent.ts';
 import {
+	type AgentSubmissionStore,
 	DURABILITY_DEFAULT_MAX_RETRY,
 	DURABILITY_DEFAULT_TIMEOUT_MINUTES,
-	type AgentSubmissionStore,
 	type SubmissionDurability,
 } from './agent-execution-store.ts';
 import {
@@ -64,12 +64,12 @@ import type {
 	ProcessAgentSubmissionOptions,
 } from './runtime/agent-submissions.ts';
 import { agentSubmissionDispatchInput } from './runtime/agent-submissions.ts';
-import { reconstructInterruptedStream, StreamChunkWriter } from './runtime/stream-chunks.ts';
 import type { DispatchInput } from './runtime/dispatch-queue.ts';
 import { generateOperationId, generateTurnId } from './runtime/ids.ts';
 import { getProviderConfiguration, getRegisteredApiKey } from './runtime/providers.ts';
+import { reconstructInterruptedStream, StreamChunkWriter } from './runtime/stream-chunks.ts';
 import { createFlueFs } from './sandbox.ts';
-import { SessionHistory, createUserContextMessage, renderSignalMessage, type MessageSource } from './session-history.ts';
+import { createUserContextMessage, type MessageSource, renderSignalMessage, SessionHistory } from './session-history.ts';
 import { childTaskSessionStorageKey } from './session-identity.ts';
 import type {
 	AgentConfig,
@@ -103,8 +103,8 @@ import type {
 } from './types.ts';
 import { addUsage, emptyUsage, fromProviderUsage } from './usage.ts';
 
-export { SessionHistory } from './session-history.ts';
 export type { MessageSource } from './session-history.ts';
+export { SessionHistory } from './session-history.ts';
 
 const MAX_TASK_DEPTH = 4;
 const MAX_TRANSIENT_MODEL_RETRIES = 3;
@@ -2078,6 +2078,10 @@ export class Session implements FlueSession {
 			journal: options?.journal,
 			startedAt: options?.startedAt,
 			timeoutAt: options?.timeoutAt,
+			// Per-call overrides carried on the direct submission payload, so an
+			// HTTP prompt can switch model / reasoning effort for this turn only.
+			model: input.payload.model,
+			thinkingLevel: input.payload.thinkingLevel,
 			signal,
 		});
 	}
@@ -2105,13 +2109,17 @@ export class Session implements FlueSession {
 		recoveryError: string;
 		onInputApplied?: (durability: SubmissionDurability) => Promise<void> | void;
 		submissionAttempt?: import('./agent-execution-store.ts').SubmissionAttemptRef;
+		/** Per-call model override (provider/model id) for this submission's turn. */
+		model?: string;
+		/** Per-call reasoning effort for this submission's turn. */
+		thinkingLevel?: ThinkingLevel;
 		signal: AbortSignal;
 	}): Promise<PromptResponse> {
 		return this.withCallOverrides(
 			{
 				tools: [],
-				model: undefined,
-				thinkingLevel: undefined,
+				model: options.model,
+				thinkingLevel: options.thinkingLevel,
 				callSite: options.callSite,
 			},
 			async ({ resolvedModel }) => {
